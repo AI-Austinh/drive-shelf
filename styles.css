@@ -1,0 +1,3 @@
+.drive-shelf-list { max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
+.drive-shelf-qr { max-width: 280px; margin: 0 auto; }
+.drive-shelf-qr svg { display: block; width: 100%; height: auto; }
