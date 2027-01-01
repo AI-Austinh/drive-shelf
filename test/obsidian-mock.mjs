@@ -14,7 +14,7 @@ export function world({ mainJs, requestUrl, fetchImpl, mobile = false, seed = {}
   const norm = (p) => p.replace(/\u00A0/g, " ").replace(/\/+/g, "/").replace(/^\/|\/$/g, "").normalize("NFC") || "/";
   const ab = (b) => new Uint8Array(b).slice().buffer;
   const bad = /[\\:*?"<>|]/;
-  const adapter = { exists: async (p) => disk.has(p) || tree.has(p), read: async (p) => { if (!disk.has(p)) throw new Error("ENOENT " + p); return disk.get(p); }, write: async (p, t) => { disk.set(p, t); } };
+  const adapter = { exists: async (p) => disk.has(p) || tree.has(p), read: async (p) => { if (!disk.has(p)) throw new Error("ENOENT " + p); return disk.get(p); }, write: async (p, t) => { disk.set(p, t); }, remove: async (p) => { if (!disk.delete(p)) throw new Error("ENOENT " + p); } };
   const set = (p, data) => { if (bad.test(p)) throw new Error("File name cannot contain " + p); let f = tree.get(p); const fresh = !f; if (fresh) { const dir = p.split("/").slice(0, -1).join("/"); if (dir && !(tree.get(dir) instanceof TFolder)) throw new Error("no folder " + dir); f = new TFile(p); tree.set(p, f); }
     f.data = Buffer.from(data); f.stat = { size: f.data.length, mtime: ++clock }; fire(fresh ? "create" : "modify", f); return f; };
   const vault = { adapter, trashed: new Map(), on: (e, f) => ((on[e] ??= []).push(f), {}), getFiles: () => [...tree.values()].filter((f) => f instanceof TFile), getAbstractFileByPath: (p) => tree.get(p) ?? null,

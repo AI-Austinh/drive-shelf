@@ -1,9 +1,9 @@
 {
   "id": "drive-shelf",
   "name": "Drive Shelf",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "minAppVersion": "1.11.4",
-  "description": "구글 드라이브의 폴더 하나를 폰과 컴퓨터에서 함께 읽고 고쳐요.",
+  "description": "구글 드라이브의 폴더를 폰과 컴퓨터에서 함께 읽고 고쳐요.",
   "author": "AI-Austinh",
   "isDesktopOnly": false
 }

@@ -1,12 +1,14 @@
 /**
- * drive-shelf: 내 드라이브의 폴더 하나만 옵시디언과 이어 주는 작은 창구예요.
- * - ROOT_ID 폴더 밖의 파일은 읽지도 고치지도 않아요.
+ * drive-shelf: 내 드라이브에서 정한 폴더만 옵시디언과 이어 주는 작은 창구예요.
+ * - ROOT_IDS에 적힌 폴더 밖의 파일은 읽지도 고치지도 않아요.
  * - 열쇠(key)가 맞지 않으면 아무것도 하지 않아요. 여기에는 열쇠의 지문(해시)만 있어요.
  * - 완전 삭제 기능이 없어요. 지우기는 항상 드라이브 휴지통으로 가요.
  */
-var ROOT_ID = '__ROOT_ID__';
+var ROOT_IDS = '__ROOT_IDS__'.split(',');
 var KEY_HASH = '__KEY_HASH__';
-var API = 1;
+var API = 2;
+/** 이번 요청이 다루는 폴더 하나. 요청마다 새로 정해져요. */
+var ROOT = ROOT_IDS[0];
 var FOLDER = 'application/vnd.google-apps.folder';
 var FIELDS = 'id,name,mimeType,parents,md5Checksum,size,createdTime,modifiedTime,trashed';
 
@@ -24,10 +26,14 @@ function doPost(e) {
   if (!auth_(req && req.key)) return out_({ ok: false, error: 'auth' });
   try {
     if (typeof Drive === 'undefined') return out_({ ok: false, error: 'no_drive_service' });
-    var root = Drive.Files.get(ROOT_ID, { fields: 'id,name,mimeType,trashed' });
-    if (root.trashed || root.mimeType !== FOLDER) return out_({ ok: false, error: 'root' });
+    // 폴더를 말하지 않는 예전 플러그인에는 첫 폴더를 줘요.
+    if (req.root !== undefined) {
+      if (ROOT_IDS.indexOf(req.root) < 0) return out_({ ok: false, error: 'unknown_root' });
+      ROOT = req.root;
+    }
+    if (req.op === 'ping') return out_(ping_());
+    if (!root_(ROOT)) return out_({ ok: false, error: 'root' });
     switch (req.op) {
-      case 'ping': return out_({ ok: true, api: API, folder: root.name });
       case 'list': return out_(list_());
       case 'gone': return out_(gone_(req));
       case 'get': return out_(get_(req));
@@ -67,10 +73,43 @@ function info_(f) {
   };
 }
 
+/** 폴더의 이름. 휴지통에 있거나 찾을 수 없으면 null이에요. */
+function root_(id) {
+  var f;
+  try {
+    f = Drive.Files.get(id, { fields: 'id,name,mimeType,parents,trashed' });
+  } catch (err) {
+    if (missing_(err)) return null;
+    throw err;
+  }
+  return f.trashed || f.mimeType !== FOLDER ? null : f;
+}
+
+/** 정한 폴더마다 이름을 알려 줘요. 한 폴더에 문제가 있어도 나머지는 그대로 알려 줘요. */
+function ping_() {
+  var folders = ROOT_IDS.map(function (id) {
+    var f = root_(id);
+    if (!f) return { id: id, error: 'root' };
+    // 정한 폴더 안에 또 정한 폴더가 있으면 같은 파일을 두 번 맞추게 돼요.
+    for (var i = 0; i < ROOT_IDS.length; i++) {
+      ROOT = ROOT_IDS[i];
+      inside_ = {};
+      if (ROOT !== id && isInside_(f.parents)) return { id: id, name: f.name, error: 'nested' };
+    }
+    return { id: id, name: f.name };
+  });
+  var first = folders[0];
+  if (first.error === 'root') {
+    if (folders.length === 1) return { ok: false, error: 'root' };
+    first.name = '';
+  }
+  return { ok: true, api: API, folder: first.name, folders: folders };
+}
+
 /** 폴더 층마다 한꺼번에 물어봐요. 폴더가 수백 개여도 호출 수가 적어요. */
 function list_() {
-  var folders = [], files = [], level = [ROOT_ID], seen = {};
-  seen[ROOT_ID] = true;
+  var folders = [], files = [], level = [ROOT], seen = {};
+  seen[ROOT] = true;
   while (level.length) {
     var next = [];
     for (var i = 0; i < level.length; i += 40) {
@@ -96,15 +135,15 @@ function list_() {
     }
     level = next;
   }
-  return { ok: true, root: ROOT_ID, folders: folders, files: files };
+  return { ok: true, root: ROOT, roots: ROOT_IDS, folders: folders, files: files };
 }
 
-/** 이 파일이나 폴더가 정말 ROOT_ID 안에 있는지 위로 따라 올라가며 확인해요. */
+/** 이 파일이나 폴더가 정말 ROOT 안에 있는지 위로 따라 올라가며 확인해요. */
 var inside_ = {};
 function isInside_(parents) {
   var id = (parents || [])[0], path = [];
   while (id) {
-    if (id === ROOT_ID || inside_[id]) {
+    if (id === ROOT || inside_[id]) {
       path.forEach(function (p) { inside_[p] = true; });
       return true;
     }
@@ -118,13 +157,17 @@ function isInside_(parents) {
   return false;
 }
 
+function missing_(err) {
+  return /not found|찾을 수 없/i.test(String((err && err.message) || err));
+}
+
 function meta_(id) {
   var f;
   try {
     f = Drive.Files.get(String(id), { fields: FIELDS });
   } catch (err) {
     // 정말 없는 파일만 "없음"으로 봐요. 일시 오류를 삭제로 착각하면 안 돼요.
-    if (/not found|찾을 수 없/i.test(String((err && err.message) || err))) return null;
+    if (missing_(err)) return null;
     throw err;
   }
   if (f.trashed || f.mimeType === FOLDER || !isInside_(f.parents)) return null;
@@ -149,8 +192,8 @@ function get_(req) {
 }
 
 function targetFolder_(req) {
-  var parent = req.parent || ROOT_ID;
-  if (parent !== ROOT_ID) {
+  var parent = req.parent || ROOT;
+  if (parent !== ROOT) {
     var p = Drive.Files.get(parent, { fields: 'id,mimeType,parents,trashed' });
     if (p.trashed || p.mimeType !== FOLDER || !isInside_(p.parents)) throw new Error('folder outside');
   }

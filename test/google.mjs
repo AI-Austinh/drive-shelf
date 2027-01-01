@@ -11,6 +11,7 @@ export function fakeGoogle({ root = ROOT } = {}) {
     items.set(id, { trashed: false, createdTime: new Date(clock).toISOString(), ...o, id }); return items.get(id); };
   add({ id: "MYDRIVE", name: "내 드라이브", mimeType: FOLDER, parents: [] });
   add({ id: root, name: "sample_drive", mimeType: FOLDER, parents: ["MYDRIVE"] });
+  const shelf = (id, name, parent = "MYDRIVE") => add({ id, name, mimeType: FOLDER, parents: [parent] });
   const view = (f) => ({ ...f, data: undefined, size: f.data ? String(f.data.length) : undefined, md5Checksum: f.data ? md5(f.data) : undefined });
   // Like the real API: only the fields that were asked for come back.
   const pick = (o, fields, list) => { const want = (list ? /files\(([^)]*)\)/.exec(fields)[1] : fields ?? "id,name,mimeType,kind").split(","); return Object.fromEntries(Object.entries(o).filter(([k]) => want.includes(k))); };
@@ -29,7 +30,7 @@ export function fakeGoogle({ root = ROOT } = {}) {
       if (opt.addParents) f.parents = [opt.addParents]; return pick(view(f), opt.fields); },
   } };
   const src = fs.readFileSync(new URL("../gas/Code.gs", import.meta.url), "utf8")
-    .replace("__ROOT_ID__", ROOT).replace("__KEY_HASH__", crypto.createHash("sha256").update(KEY).digest("hex"));
+    .replace("__ROOT_IDS__", ROOT).replace("__KEY_HASH__", crypto.createHash("sha256").update(KEY).digest("hex"));
   const call = (body, script = src) => { // a fresh script run per request, as at Google
     const ctx = vm.createContext({ Drive,
       DriveApp: { getFileById: (id) => ({ getBlob: () => ({ getBytes: () => signed(need(id).data) }) }) },
@@ -47,5 +48,5 @@ export function fakeGoogle({ root = ROOT } = {}) {
   const paths = () => { const p = (f) => (f.id === root ? "" : (p(items.get(f.parents[0])) + "/" + f.name));
     const under = (f) => f.id === root || (f.parents[0] && !items.get(f.parents[0]).trashed && under(items.get(f.parents[0])));
     return Object.fromEntries([...items.values()].filter((f) => f.data && !f.trashed && under(f)).map((f) => [p(f).slice(1), f.data.toString()]).sort()); };
-  return { items, call, folder, file, paths, hidden, log, add };
+  return { items, call, folder, file, paths, hidden, log, add, shelf };
 }
